@@ -99,6 +99,8 @@ func (m *Manager) PluginSchedulerWantsAcrossPriorities() bool {
 func isBuiltInSelector(selector Selector) bool {
 	switch selector.(type) {
 	case *RoundRobinSelector, *WeightedRoundRobinSelector, *FillFirstSelector:
+		// SoonestResetSelector is deliberately not listed: built-in selectors take the
+		// scheduler fast path, which only knows round-robin/fill-first/weighted.
 		return true
 	default:
 		return false
