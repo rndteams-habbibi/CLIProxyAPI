@@ -440,7 +440,19 @@ func applyAuthFileFieldsPatch(targetAuth *coreauth.Auth, req map[string]json.Raw
 			targetAuth.Metadata = make(map[string]any)
 		}
 
-		if fieldPath == coreauth.AttributeWeight {
+		if fieldPath == coreauth.WeeklyCapMetadataKey {
+			capValue, remove, okCap := coreauth.NormalizeWeeklyCapValue(value)
+			if !okCap {
+				return &authFileFieldPatchError{message: "weekly_cap must be a fraction (0.95), a percentage (95 or \"95%\"), or null to remove it"}
+			}
+			if remove {
+				delete(targetAuth.Metadata, coreauth.WeeklyCapMetadataKey)
+			} else {
+				targetAuth.Metadata[coreauth.WeeklyCapMetadataKey] = capValue
+			}
+		} else if rootAuthFileField(fieldPath) == coreauth.WeeklyCapMetadataKey {
+			return &authFileFieldPatchError{message: "weekly_cap does not support nested fields"}
+		} else if fieldPath == coreauth.AttributeWeight {
 			if value == nil {
 				delete(targetAuth.Metadata, coreauth.AttributeWeight)
 			} else {
