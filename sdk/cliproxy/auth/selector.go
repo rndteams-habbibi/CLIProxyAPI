@@ -1283,6 +1283,9 @@ func isAuthBlockedForModelWithOptions(ctx context.Context, auth *Auth, model str
 			return true, blockReasonOther, time.Time{}
 		}
 	}
+	if capped, until := weeklyCapBlock(auth, model, now); capped {
+		return true, blockReasonCooldown, until
+	}
 	if authForce := effectiveAuthForceUntil(auth); authForce.After(now) && auth.NextRetryAfter.After(now) {
 		next := authForce
 		if auth.Quota.Exceeded && auth.Quota.Reason == "credential_quota" && auth.Quota.NextRecoverAt.After(next) {
@@ -1598,6 +1601,9 @@ func isAuthBlockedByQuotaOrAuthForModelForRequest(ctx context.Context, auth *Aut
 		return true
 	}
 	if exp, ok := auth.AccessTokenExpirationTimeForRequest(ctx, clientHeaders...); ok && !exp.IsZero() && !exp.After(now) {
+		return true
+	}
+	if capped, _ := weeklyCapBlock(auth, model, now); capped {
 		return true
 	}
 	if auth.Quota.Exceeded && auth.Quota.Reason == "credential_quota" && (auth.Quota.NextRecoverAt.IsZero() || auth.Quota.NextRecoverAt.After(now)) {
