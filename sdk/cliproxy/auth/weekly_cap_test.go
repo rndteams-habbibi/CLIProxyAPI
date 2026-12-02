@@ -150,3 +150,37 @@ func TestWeeklyCap_ManagerRebindsBoundSession(t *testing.T) {
 		t.Fatalf("pick after cap = %v, %v; want the bound session moved to cap-b", again, err)
 	}
 }
+
+func TestWeeklyCap_RaisingOrRemovingCapUnblocksImmediately(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1_800_000_000, 0)
+	a := cappedClaudeAuth("r", now.Add(30*time.Hour), "0.96", 0.95)
+	if blocked, _, _ := isAuthBlockedForModel(a, "", now); !blocked {
+		t.Fatal("96% used must be blocked by a 95% cap")
+	}
+	a.Metadata[WeeklyCapMetadataKey] = 0.98
+	if blocked, _, _ := isAuthBlockedForModel(a, "", now); blocked {
+		t.Fatal("raising the cap to 98% must make the credential usable again at once")
+	}
+	a.Quota.Signals["Anthropic-Ratelimit-Unified-7d-Utilization"] = "0.98"
+	if blocked, _, _ := isAuthBlockedForModel(a, "", now); !blocked {
+		t.Fatal("reaching the new 98% cap must block again")
+	}
+	delete(a.Metadata, WeeklyCapMetadataKey)
+	if blocked, _, _ := isAuthBlockedForModel(a, "", now); blocked {
+		t.Fatal("removing the cap must allow use up to Anthropic's own limit")
+	}
+}
+
+func TestWeeklyCapStatus(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1_800_000_000, 0)
+	reset := now.Add(30 * time.Hour)
+	info := WeeklyCapStatus(cappedClaudeAuth("s", reset, "0.97", 95.0), now)
+	if info.Cap != 0.95 || !info.Blocked || !info.Until.Equal(reset) || !info.UsedKnown || info.Used != 0.97 {
+		t.Fatalf("WeeklyCapStatus = %+v", info)
+	}
+	if info := WeeklyCapStatus(cappedClaudeAuth("n", reset, "0.97", nil), now); info.Cap != 0 || info.Blocked {
+		t.Fatalf("no cap: %+v", info)
+	}
+}

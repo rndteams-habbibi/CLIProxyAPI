@@ -796,6 +796,13 @@ func (h *Handler) buildAuthFileEntryLocked(auth *coreauth.Auth, quota authFileQu
 	if fields.Weight != nil {
 		entry[coreauth.AttributeWeight] = *fields.Weight
 	}
+	if capInfo := coreauth.WeeklyCapStatus(auth, time.Now()); capInfo.Cap > 0 {
+		entry[coreauth.WeeklyCapMetadataKey] = capInfo.Cap
+		entry["weekly_cap_blocked"] = capInfo.Blocked
+		if capInfo.Blocked && !capInfo.Until.IsZero() {
+			entry["weekly_cap_until"] = capInfo.Until.UTC().Format(time.RFC3339)
+		}
+	}
 	if fields.Websockets != nil {
 		entry["websockets"] = *fields.Websockets
 	}

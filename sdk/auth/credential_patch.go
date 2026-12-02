@@ -52,7 +52,7 @@ func ParseCredentialFieldPatch(fields map[string]json.RawMessage) (*CredentialFi
 				}
 			}
 			switch root {
-			case "weight", "request_retry", "excluded_models", "model_aliases", coreauth.AttributeAuthKind:
+			case "weight", "request_retry", "excluded_models", "model_aliases", coreauth.AttributeAuthKind, coreauth.WeeklyCapMetadataKey:
 				return nil, fmt.Errorf("%s does not support nested fields", root)
 			}
 		}
@@ -64,6 +64,17 @@ func ParseCredentialFieldPatch(fields map[string]json.RawMessage) (*CredentialFi
 			return nil, fmt.Errorf("invalid field %s", path)
 		}
 		switch path {
+		case coreauth.WeeklyCapMetadataKey:
+			// Fork: per-credential weekly usage cap. null, 0 and >= 100% remove it.
+			capValue, remove, okCap := coreauth.NormalizeWeeklyCapValue(value)
+			if !okCap {
+				return nil, fmt.Errorf("weekly_cap must be a fraction (0.95), a percentage (95 or \"95%%\"), or null to remove it")
+			}
+			if remove {
+				value = nil
+			} else {
+				value = capValue
+			}
 		case "weight":
 			if value != nil {
 				w, errWeight := parseCredentialWeight(raw)
@@ -161,7 +172,7 @@ func (p *CredentialFieldPatch) Apply(a *coreauth.Auth) {
 	// Nested objects and arrays must not alias a reusable patch.
 	fields := coreauth.CloneMetadata(p.fields)
 	for path, value := range fields {
-		if (path == "weight" || path == "request_retry" || path == coreauth.AttributeAuthKind) && value == nil {
+		if (path == "weight" || path == "request_retry" || path == coreauth.AttributeAuthKind || path == coreauth.WeeklyCapMetadataKey) && value == nil {
 			delete(a.Metadata, path)
 			continue
 		}
