@@ -1236,6 +1236,9 @@ func isAuthBlockedForModelWithOptions(ctx context.Context, auth *Auth, model str
 			return true, blockReasonOther, time.Time{}
 		}
 	}
+	if capped, until := weeklyCapBlock(auth, model, now); capped {
+		return true, blockReasonCooldown, until
+	}
 	if authForce := effectiveAuthForceUntil(auth); authForce.After(now) && auth.NextRetryAfter.After(now) {
 		next := authForce
 		if auth.Quota.Exceeded && auth.Quota.Reason == "credential_quota" && auth.Quota.NextRecoverAt.After(next) {
@@ -1612,6 +1615,9 @@ func SessionBindingForRequest(ctx context.Context, auth *Auth, model string, now
 func sessionHasRebindState(ctx context.Context, auth *Auth, model string, now time.Time, clientHeaders ...http.Header) bool {
 	if UsesPublishedCredentialModels(auth.Provider) {
 		model = resolveAuthModelKeys(auth, model, auth.ModelStates, identityModelState).Current
+	}
+	if capped, _ := weeklyCapBlock(auth, model, now); capped {
+		return true
 	}
 	if auth.Quota.Exceeded && auth.Quota.Reason == "credential_quota" && (auth.Quota.NextRecoverAt.IsZero() || auth.Quota.NextRecoverAt.After(now)) {
 		return true
