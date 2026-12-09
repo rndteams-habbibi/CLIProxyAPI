@@ -432,6 +432,9 @@ func IsAllowedV8GroupField(provider, field string) bool {
 	if provider == "vertex" && field == "stream-function-call-arguments" {
 		return true
 	}
+	if (provider == "claude" || provider == "codex") && (field == "weekly-cap" || field == "quota-source") {
+		return true
+	}
 	if (provider == "gemini" || provider == "interactions") && field == "allow-vertex-signatures" {
 		return true
 	}

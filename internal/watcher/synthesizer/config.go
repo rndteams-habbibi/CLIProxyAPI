@@ -240,6 +240,7 @@ func (s *ConfigSynthesizer) synthesizeClaudeKeys(ctx *SynthesisContext) []Config
 			attrs["models_hash"] = hash
 		}
 		addConfigHeadersToAttrs(ck.Headers, attrs)
+		addUpstreamQuotaToAuth(ck.WeeklyCap, ck.QuotaSource, base, attrs, metadata)
 		a := &coreauth.Auth{
 			ID:         id,
 			Provider:   "claude",
@@ -322,6 +323,9 @@ func (s *ConfigSynthesizer) synthesizeCodexStyleKeys(ctx *SynthesisContext, entr
 			attrs["models_hash"] = hash
 		}
 		addConfigHeadersToAttrs(entry.Headers, attrs)
+		if provider == "codex" {
+			addUpstreamQuotaToAuth(entry.WeeklyCap, entry.QuotaSource, baseURL, attrs, metadata)
+		}
 		a := &coreauth.Auth{
 			ID:                  id,
 			Provider:            provider,
