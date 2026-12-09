@@ -104,6 +104,7 @@ func (s *Service) Run(ctx context.Context) error {
 		interval := 15 * time.Minute
 		s.coreManager.StartAutoRefresh(ctx, interval)
 		log.Infof("core auth auto-refresh started (interval=%s)", interval)
+		s.coreManager.StartUpstreamQuotaPoller(ctx)
 	}
 
 	if !homeEnabled {
@@ -267,6 +268,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 
 	var refreshErr error
 	if s.coreManager != nil {
+		s.coreManager.StopUpstreamQuotaPoller()
 		s.shutdownRefreshWaiters.Add(1)
 		errStopRefresh := s.coreManager.StopAutoRefreshContext(ctx)
 		if errStopRefresh != nil {

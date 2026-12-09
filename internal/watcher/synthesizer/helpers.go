@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -137,6 +138,38 @@ func applyFingerprintProfileAttribute(auth *coreauth.Auth, metadata map[string]a
 
 // addConfigHeadersToAttrs adds header configuration to auth attributes.
 // Headers are prefixed with "header:" in the attributes map.
+// addUpstreamQuotaToAuth carries the chained-credential quota settings
+// (weekly-cap, quota-source) from config onto a synthesized api-key auth.
+func addUpstreamQuotaToAuth(weeklyCap float64, src *config.UpstreamQuotaSource, baseURL string, attrs map[string]string, metadata map[string]any) {
+	if weeklyCap > 0 && metadata != nil {
+		metadata[coreauth.WeeklyCapMetadataKey] = weeklyCap
+	}
+	if src == nil || attrs == nil {
+		return
+	}
+	key := strings.TrimSpace(src.ManagementKey)
+	if key == "" {
+		return
+	}
+	mgmtURL := strings.TrimRight(strings.TrimSpace(src.ManagementURL), "/")
+	if mgmtURL == "" {
+		if parsed, err := url.Parse(strings.TrimSpace(baseURL)); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+			mgmtURL = parsed.Scheme + "://" + parsed.Host
+		}
+	}
+	if mgmtURL == "" {
+		return
+	}
+	attrs[coreauth.AttributeQuotaSourceURL] = mgmtURL
+	attrs[coreauth.AttributeQuotaSourceKey] = key
+	if v := strings.TrimSpace(src.AuthIndex); v != "" {
+		attrs[coreauth.AttributeQuotaSourceAuthIndex] = v
+	}
+	if v := strings.TrimSpace(src.Email); v != "" {
+		attrs[coreauth.AttributeQuotaSourceEmail] = v
+	}
+}
+
 func addConfigHeadersToAttrs(headers map[string]string, attrs map[string]string) {
 	if len(headers) == 0 || attrs == nil {
 		return
