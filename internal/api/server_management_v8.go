@@ -56,6 +56,8 @@ func (s *Server) registerManagementV8Routes() {
 	v8.GET("/observability/requests/in-flight", s.mgmt.GetInFlightRequests)
 
 	v8.GET("/credentials", s.mgmt.ListAuthFiles)
+	v8.GET("/credentials/upstream-quotas", s.mgmt.GetUpstreamQuotas)
+	v8.POST("/credentials/upstream-quotas/refresh", s.mgmt.RefreshUpstreamQuotas)
 	v8.POST("/credentials", s.mgmt.UploadAuthFileV8)
 	v8.DELETE("/credentials", s.mgmt.DeleteAuthFileV8)
 	v8.GET("/credentials/models", s.mgmt.GetAuthFileModels)
