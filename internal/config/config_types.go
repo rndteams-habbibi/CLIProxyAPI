@@ -1116,6 +1116,26 @@ type ClaudeKey struct {
 	// ExperimentalCCHSigning is retained for configuration compatibility.
 	// CCH signing is automatic for Claude OAuth and supported direct upstreams.
 	ExperimentalCCHSigning bool `yaml:"experimental-cch-signing,omitempty" json:"experimental-cch-signing,omitempty"`
+
+	// WeeklyCap optionally caps the weekly quota this credential may spend
+	// (0.95 or 95). Same semantics as "weekly_cap" in an OAuth auth file.
+	WeeklyCap float64 `yaml:"weekly-cap,omitempty" json:"weekly-cap,omitempty"`
+
+	// QuotaSource reads the upstream account's 5h/weekly usage through another
+	// CLIProxyAPI's management api-call (the same request its dashboard makes).
+	QuotaSource *UpstreamQuotaSource `yaml:"quota-source,omitempty" json:"quota-source,omitempty"`
+}
+
+// UpstreamQuotaSource points a chained api-key credential at the management API
+// of the CLIProxyAPI it forwards to, so this proxy can read the real account's
+// usage windows. ManagementURL defaults to the scheme and host of base-url.
+// AuthIndex or Email pick the account; when both are empty the only enabled
+// account of the matching provider is used.
+type UpstreamQuotaSource struct {
+	ManagementURL string `yaml:"management-url,omitempty" json:"management-url,omitempty"`
+	ManagementKey string `yaml:"management-key" json:"management-key"`
+	AuthIndex     string `yaml:"auth-index,omitempty" json:"auth-index,omitempty"`
+	Email         string `yaml:"email,omitempty" json:"email,omitempty"`
 }
 
 func (k ClaudeKey) GetAPIKey() string { return k.APIKey }
@@ -1225,6 +1245,14 @@ type CodexKey struct {
 
 	// RequestScopedErrors configures custom classification rules for upstream errors.
 	RequestScopedErrors []RequestScopedErrorRule `yaml:"request-scoped-errors,omitempty" json:"request-scoped-errors,omitempty"`
+
+	// WeeklyCap optionally caps the weekly quota this credential may spend
+	// (0.95 or 95). Same semantics as "weekly_cap" in an OAuth auth file.
+	WeeklyCap float64 `yaml:"weekly-cap,omitempty" json:"weekly-cap,omitempty"`
+
+	// QuotaSource reads the upstream account's 5h/weekly usage through another
+	// CLIProxyAPI's management api-call (the same request its dashboard makes).
+	QuotaSource *UpstreamQuotaSource `yaml:"quota-source,omitempty" json:"quota-source,omitempty"`
 }
 
 func (k CodexKey) GetAPIKey() string { return k.APIKey }
