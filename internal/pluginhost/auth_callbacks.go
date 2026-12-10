@@ -699,6 +699,9 @@ func (h *Host) buildHostAuthFileEntry(auth *coreauth.Auth) *pluginapi.HostAuthFi
 	if auth == nil {
 		return nil
 	}
+	if coreauth.IsChainedProxyAuth(auth) {
+		return h.buildChainedHostAuthEntry(auth)
+	}
 	auth.EnsureIndex()
 	runtimeOnly := isRuntimeOnlyAuth(auth)
 	if runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled) {
@@ -950,4 +953,49 @@ func hostRecentRequests(auth *coreauth.Auth) []pluginapi.HostRecentRequestEntry 
 		})
 	}
 	return out
+}
+
+// buildChainedHostAuthEntry lists a config api key that forwards to another
+// CLIProxyAPI. AccountType "chained" keeps plugins that only want local OAuth
+// accounts from picking it up by accident; Email is the far account, read by
+// the upstream quota poller.
+func (h *Host) buildChainedHostAuthEntry(auth *coreauth.Auth) *pluginapi.HostAuthFileEntry {
+	auth.EnsureIndex()
+	disabled := coreauth.ChainedProxyDisabled(auth)
+	status := string(auth.Status)
+	if disabled {
+		status = string(coreauth.StatusDisabled)
+	}
+	entry := &pluginapi.HostAuthFileEntry{
+		ID:             auth.ID,
+		AuthIndex:      auth.Index,
+		Name:           auth.ID,
+		Type:           strings.TrimSpace(auth.Provider),
+		Provider:       strings.TrimSpace(auth.Provider),
+		Label:          auth.Prefix,
+		Status:         status,
+		StatusMessage:  auth.StatusMessage,
+		Disabled:       disabled,
+		Unavailable:    auth.Unavailable,
+		Source:         "api-key",
+		AccountType:    "chained",
+		BaseURL:        strings.TrimSpace(authAttribute(auth, "base_url")),
+		Success:        auth.Success,
+		Failed:         auth.Failed,
+		RecentRequests: hostRecentRequests(auth),
+		CreatedAt:      auth.CreatedAt,
+		UpdatedAt:      auth.UpdatedAt,
+		NextRetryAfter: auth.NextRetryAfter,
+	}
+	entry.Email = strings.TrimSpace(authAttribute(auth, coreauth.AttributeQuotaSourceEmail))
+	if manager := h.currentAuthManager(); manager != nil {
+		if poll, ok := manager.UpstreamQuotaStatusFor(auth.ID); ok && poll.UpstreamEmail != "" {
+			entry.Email = poll.UpstreamEmail
+		}
+	}
+	entry.Account = entry.Email
+	if p, err := strconv.Atoi(strings.TrimSpace(authAttribute(auth, "priority"))); err == nil {
+		entry.Priority = p
+	}
+	return entry
 }

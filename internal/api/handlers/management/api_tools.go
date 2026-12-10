@@ -135,6 +135,11 @@ func (h *Handler) APICall(c *gin.Context) {
 
 	authIndex := firstNonEmptyString(body.AuthIndexSnake, body.AuthIndexCamel, body.AuthIndexPascal)
 	auth := h.authByIndex(authIndex)
+	// A chained proxy credential's token is the far proxy's client key, not an
+	// account token; usage reads run on the far proxy against the real account.
+	if h.forwardChainedAPICall(c, auth, body) {
+		return
+	}
 
 	reqHeaders := body.Header
 	if reqHeaders == nil {

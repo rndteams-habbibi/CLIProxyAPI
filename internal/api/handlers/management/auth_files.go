@@ -270,6 +270,9 @@ func isAuthFileListable(auth *coreauth.Auth) bool {
 	if auth == nil {
 		return false
 	}
+	if coreauth.IsChainedProxyAuth(auth) {
+		return true
+	}
 	runtimeOnly := isRuntimeOnlyAuth(auth)
 	if runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled) {
 		return false
@@ -677,6 +680,9 @@ func reconcileAuthFileCooldownState(auth *coreauth.Auth, now time.Time) (unavail
 func (h *Handler) buildAuthFileEntryLocked(auth *coreauth.Auth, quota authFileQuotaContext) gin.H {
 	if auth == nil {
 		return nil
+	}
+	if coreauth.IsChainedProxyAuth(auth) {
+		return h.chainedAuthFileEntry(auth, quota)
 	}
 	auth.EnsureIndex()
 	runtimeOnly := isRuntimeOnlyAuth(auth)
