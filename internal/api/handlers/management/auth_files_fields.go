@@ -98,6 +98,16 @@ func (h *Handler) PatchAuthFileStatus(c *gin.Context) {
 		return
 	}
 
+	if coreauth.IsChainedProxyAuth(targetAuth) {
+		// Edit the YAML entry in place so v8 api-keys group names survive.
+		if status, errPatch := h.patchChainedCredential(ctx, targetAuth, map[string]any{"disabled": *req.Disabled}); errPatch != nil {
+			c.JSON(status, gin.H{"error": errPatch.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "disabled": *req.Disabled, "via": "config:excluded-models", "excluded_pattern": configAPIKeyDisablePattern})
+		return
+	}
+
 	if coreauth.IsConfigAPIKeyAuth(targetAuth) {
 		h.mu.Lock()
 		handled, errToggle := toggleConfigAPIKeyExcludedAll(h.cfg, targetAuth, *req.Disabled)
@@ -340,6 +350,25 @@ func (h *Handler) PatchAuthFileFields(c *gin.Context) {
 				break
 			}
 		}
+	}
+
+	// Chained proxy credentials are edited in their config.yaml api-keys entry.
+	if coreauth.IsChainedProxyAuth(targetAuth) {
+		fields, errFields := decodeChainedPatchFields(req)
+		if errFields != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errFields.Error()})
+			return
+		}
+		if requestRetryPatch.Set {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "edit request-retry for a chained proxy credential in config.yaml api-keys"})
+			return
+		}
+		if status, errPatch := h.patchChainedCredential(ctx, targetAuth, fields); errPatch != nil {
+			c.JSON(status, gin.H{"error": errPatch.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "via": "config:api-keys"})
+		return
 	}
 
 	// Config-sourced credentials are managed through config endpoints, not as auth files.

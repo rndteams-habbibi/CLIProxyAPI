@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
+	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
 
 // RefreshAuthFiles triggers active refresh for a single auth file or all auth files.
@@ -59,6 +60,16 @@ func (h *Handler) RefreshAuthFiles(c *gin.Context) {
 	targetAuth, ok := h.lookupAuthFile(name, req.AuthIndex)
 	if !ok || targetAuth == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "auth file not found"})
+		return
+	}
+
+	if coreauth.IsChainedProxyAuth(targetAuth) {
+		// Nothing to refresh locally; re-read the account usage instead.
+		h.authManager.RefreshUpstreamQuotas(ctx)
+		if current, okCurrent := h.authManager.GetByID(targetAuth.ID); okCurrent {
+			targetAuth = current
+		}
+		c.JSON(http.StatusOK, gin.H{"ok": true, "auth": h.buildAuthFileEntry(targetAuth, authFileQuotaContext{v8: c.GetBool(ConfigV8ContextKey)})})
 		return
 	}
 
