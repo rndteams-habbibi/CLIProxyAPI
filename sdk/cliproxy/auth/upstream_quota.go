@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -356,6 +357,9 @@ func (p *upstreamQuotaPoller) resolveAccount(ctx context.Context, base, key, pro
 		if fileProvider != provider {
 			continue
 		}
+		if chained, _ := f["chained"].(bool); chained {
+			continue // the upstream's own chained proxies are not its accounts
+		}
 		acct := &upstreamAccount{index: stringField(f, "auth_index"), email: stringField(f, "email"), status: stringField(f, "status")}
 		if claims, ok := f["id_token"].(map[string]any); ok {
 			acct.accountID = stringField(claims, "chatgpt_account_id")
@@ -618,4 +622,133 @@ func truncateForError(s string) string {
 		return s[:300] + "…"
 	}
 	return s
+}
+
+// UpstreamQuotaStatusFor returns the last poll result for one chained credential.
+func (m *Manager) UpstreamQuotaStatusFor(id string) (UpstreamQuotaStatus, bool) {
+	if m == nil {
+		return UpstreamQuotaStatus{}, false
+	}
+	p := m.upstreamQuota()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if st := p.state[id]; st != nil {
+		return *st, true
+	}
+	return UpstreamQuotaStatus{}, false
+}
+
+// IsUpstreamUsageCall reports whether a management api-call is one of the
+// read-only usage requests a dashboard quota card makes for provider. Only
+// these are forwarded to a chained proxy, so the upstream management key can
+// never be used for anything but reading the account's usage.
+func IsUpstreamUsageCall(provider, method, rawURL string) bool {
+	if !strings.EqualFold(strings.TrimSpace(method), http.MethodGet) {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Scheme != "https" || u.User != nil {
+		return false
+	}
+	host, path := strings.ToLower(u.Host), strings.TrimRight(u.Path, "/")
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "claude":
+		return host == "api.anthropic.com" && (path == "/api/oauth/usage" || path == "/api/oauth/profile")
+	case "codex":
+		return host == "chatgpt.com" && path == "/backend-api/wham/usage"
+	}
+	return false
+}
+
+// UpstreamAPICallResult mirrors the management api-call response.
+type UpstreamAPICallResult struct {
+	StatusCode int                 `json:"status_code"`
+	Header     map[string][]string `json:"header"`
+	Body       string              `json:"body"`
+}
+
+// ForwardUpstreamAPICall runs a usage api-call on the chained proxy for the
+// account behind auth, using its quota-source management key. The header map
+// is sent as is, so "$TOKEN$" is substituted by the upstream proxy with the
+// real account token; it never reaches this process. Callers must check
+// IsUpstreamUsageCall first.
+func (m *Manager) ForwardUpstreamAPICall(ctx context.Context, auth *Auth, method, rawURL string, header map[string]string) (*UpstreamAPICallResult, error) {
+	if m == nil || !HasUpstreamQuotaSource(auth) {
+		return nil, errors.New("credential has no quota-source")
+	}
+	provider := strings.ToLower(strings.TrimSpace(auth.Provider))
+	if !IsUpstreamUsageCall(provider, method, rawURL) {
+		return nil, errors.New("only usage reads are forwarded to a chained proxy")
+	}
+	p := m.upstreamQuota()
+	base := strings.TrimRight(authAttribute(auth, AttributeQuotaSourceURL), "/")
+	key := authAttribute(auth, AttributeQuotaSourceKey)
+	index := ""
+	if st, ok := m.UpstreamQuotaStatusFor(auth.ID); ok {
+		index = st.UpstreamIndex
+	}
+	if index == "" {
+		account, err := p.resolveAccount(ctx, base, key, provider, authAttribute(auth, AttributeQuotaSourceAuthIndex), authAttribute(auth, AttributeQuotaSourceEmail))
+		if err != nil {
+			return nil, err
+		}
+		index = account.index
+	}
+	call := map[string]any{"auth_index": index, "method": http.MethodGet, "url": rawURL, "header": header}
+	var resp UpstreamAPICallResult
+	if err := p.managementJSON(ctx, http.MethodPost, base+"/v0/management/api-call", key, call, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// IsChainedProxyAuth reports whether auth is a config api-key credential that
+// forwards to another proxy (normally another CLIProxyAPI, such as a phone)
+// rather than to the provider's own API. Such credentials stand for a real
+// subscription account on the far side, so the management API lists them next
+// to the local OAuth accounts.
+func IsChainedProxyAuth(auth *Auth) bool {
+	if auth == nil || !IsConfigAPIKeyAuth(auth) {
+		return false
+	}
+	provider := strings.ToLower(strings.TrimSpace(auth.Provider))
+	if provider != "claude" && provider != "codex" {
+		return false
+	}
+	if HasUpstreamQuotaSource(auth) {
+		return true
+	}
+	base := strings.TrimSpace(authAttribute(auth, "base_url"))
+	if base == "" {
+		return false
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, firstParty := range []string{"anthropic.com", "openai.com", "chatgpt.com"} {
+		if host == firstParty || strings.HasSuffix(host, "."+firstParty) {
+			return false
+		}
+	}
+	return true
+}
+
+// ChainedProxyDisabled reports whether a chained credential is switched off in
+// config. Config api keys have no disabled flag; the management API disables
+// them by excluding every model ("*").
+func ChainedProxyDisabled(auth *Auth) bool {
+	if auth == nil {
+		return false
+	}
+	if auth.Disabled || auth.Status == StatusDisabled {
+		return true
+	}
+	for _, model := range strings.Split(authAttribute(auth, "excluded_models"), ",") {
+		if strings.TrimSpace(model) == "*" {
+			return true
+		}
+	}
+	return false
 }
