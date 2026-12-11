@@ -14,6 +14,7 @@ import (
 //
 //	GET  /v0/management/pacing           current state
 //	POST /v0/management/pacing/refresh   read OAuth + chained usage now, then report
+//	PATCH /v0/management/pacing/config   edit routing.strategy / routing.pacing
 func (h *Handler) GetPacing(c *gin.Context) {
 	c.JSON(http.StatusOK, h.pacingPayload(c.Query("provider")))
 }
@@ -36,7 +37,29 @@ func (h *Handler) activePacingConfig() (coreauth.PacingConfig, bool) {
 			return paced.Config(), true
 		}
 	}
-	return coreauth.DefaultPacingConfig(), false
+	return h.configuredPacingConfig(), false
+}
+
+// configuredPacingConfig converts the stored routing.pacing (used for previews
+// while another strategy is active, so the page shows what "paced" would do).
+func (h *Handler) configuredPacingConfig() coreauth.PacingConfig {
+	cfg := coreauth.DefaultPacingConfig()
+	if h == nil || h.cfg == nil {
+		return cfg
+	}
+	p := h.cfg.Routing.Pacing
+	if len(p.Curve) > 0 {
+		if curve, err := coreauth.ParsePacingCurve(p.Curve); err == nil {
+			cfg.Curve = curve
+		}
+	}
+	if p.Landing > 0 {
+		cfg.Landing = p.Landing
+	}
+	if p.Avoid5hAbove != nil {
+		cfg.Avoid5hAbove = *p.Avoid5hAbove
+	}
+	return cfg.Normalized()
 }
 
 func (h *Handler) pacingPayload(providerFilter string) gin.H {
@@ -52,6 +75,10 @@ func (h *Handler) pacingPayload(providerFilter string) gin.H {
 		"curve_text":     cfg.Curve.String(),
 		"landing":        cfg.Landing,
 		"avoid_5h_above": cfg.Avoid5hAbove,
+	}
+	if h != nil && h.cfg != nil {
+		p := h.cfg.Routing.Pacing
+		out["config"] = pacingConfigView(h.cfg.Routing.Strategy, p.Curve, p.Landing, p.Avoid5hAbove, p.PollOAuthUsage)
 	}
 	if h == nil || h.authManager == nil {
 		out["providers"] = gin.H{}
