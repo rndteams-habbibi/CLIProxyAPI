@@ -77,9 +77,14 @@ func addRequestScopedErrorsToMetadata(rules []config.RequestScopedErrorRule, met
 // Headers are prefixed with "header:" in the attributes map.
 // addUpstreamQuotaToAuth carries the chained-credential quota settings
 // (weekly-cap, quota-source) from config onto a synthesized api-key auth.
-func addUpstreamQuotaToAuth(weeklyCap float64, src *config.UpstreamQuotaSource, baseURL string, attrs map[string]string, metadata map[string]any) {
+func addUpstreamQuotaToAuth(weeklyCap float64, src *config.UpstreamQuotaSource, baseURL string, attrs map[string]string, metadata map[string]any, pacingCurve ...[][]float64) {
 	if weeklyCap > 0 && metadata != nil {
 		metadata[coreauth.WeeklyCapMetadataKey] = weeklyCap
+	}
+	if len(pacingCurve) > 0 && len(pacingCurve[0]) > 0 && metadata != nil {
+		if curve, err := coreauth.ParsePacingCurve(pacingCurve[0]); err == nil {
+			metadata[coreauth.PacingCurveMetadataKey] = curve.Pairs()
+		}
 	}
 	if src == nil || attrs == nil {
 		return

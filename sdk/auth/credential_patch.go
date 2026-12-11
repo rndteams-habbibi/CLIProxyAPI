@@ -52,7 +52,7 @@ func ParseCredentialFieldPatch(fields map[string]json.RawMessage) (*CredentialFi
 				}
 			}
 			switch root {
-			case "weight", "request_retry", "excluded_models", "model_aliases", coreauth.AttributeAuthKind, coreauth.WeeklyCapMetadataKey:
+			case "weight", "request_retry", "excluded_models", "model_aliases", coreauth.AttributeAuthKind, coreauth.WeeklyCapMetadataKey, coreauth.PacingCurveMetadataKey:
 				return nil, fmt.Errorf("%s does not support nested fields", root)
 			}
 		}
@@ -74,6 +74,15 @@ func ParseCredentialFieldPatch(fields map[string]json.RawMessage) (*CredentialFi
 				value = nil
 			} else {
 				value = capValue
+			}
+		case coreauth.PacingCurveMetadataKey:
+			// Fork: per-credential paced-routing plan curve; null removes it.
+			if value != nil {
+				curve, errCurve := coreauth.ParsePacingCurve(value)
+				if errCurve != nil {
+					return nil, fmt.Errorf("pacing_curve must be [[day, fraction], ...] or null to remove it: %s", errCurve.Error())
+				}
+				value = curve.Pairs()
 			}
 		case "weight":
 			if value != nil {
@@ -172,7 +181,7 @@ func (p *CredentialFieldPatch) Apply(a *coreauth.Auth) {
 	// Nested objects and arrays must not alias a reusable patch.
 	fields := coreauth.CloneMetadata(p.fields)
 	for path, value := range fields {
-		if (path == "weight" || path == "request_retry" || path == coreauth.AttributeAuthKind || path == coreauth.WeeklyCapMetadataKey) && value == nil {
+		if (path == "weight" || path == "request_retry" || path == coreauth.AttributeAuthKind || path == coreauth.WeeklyCapMetadataKey || path == coreauth.PacingCurveMetadataKey) && value == nil {
 			delete(a.Metadata, path)
 			continue
 		}

@@ -237,6 +237,8 @@ type resultPolicyHolder struct {
 type Manager struct {
 	upstreamQuotaOnce         sync.Once
 	upstreamQuotaPoller       *upstreamQuotaPoller
+	oauthUsageOnce            sync.Once
+	oauthUsagePoller          *oauthUsagePoller
 	lazyAntigravityCatalog    func(context.Context, string)
 	inFlightTracker           *inFlightTracker
 	store                     Store
