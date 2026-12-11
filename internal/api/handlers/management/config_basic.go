@@ -329,6 +329,8 @@ func normalizeRoutingStrategy(strategy string) (string, bool) {
 		return "fill-first", true
 	case "soonest-reset", "soonestreset", "reset-first", "sr":
 		return "soonest-reset", true
+	case "paced", "pacing", "staged":
+		return "paced", true
 	default:
 		return "", false
 	}

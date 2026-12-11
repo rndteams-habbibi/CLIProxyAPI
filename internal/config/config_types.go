@@ -827,8 +827,13 @@ type QuotaExceeded struct {
 type RoutingConfig struct {
 	// Strategy selects the credential selection strategy.
 	// Supported values: "round-robin" (default), "weighted-round-robin", "fill-first",
-	// "soonest-reset" (fork: the credential whose weekly window resets soonest first).
+	// "soonest-reset" (fork: the credential whose weekly window resets soonest first),
+	// "paced" (fork: spread each credential's weekly quota over its week; see Pacing).
 	Strategy string `yaml:"strategy,omitempty" json:"strategy,omitempty"`
+
+	// Pacing configures the "paced" strategy. Ignored by other strategies,
+	// except PollOAuthUsage, which feeds usage to any strategy.
+	Pacing RoutingPacing `yaml:"pacing,omitempty" json:"pacing,omitempty"`
 
 	// SessionAffinity enables universal session-sticky routing for all clients.
 	// Explicit Claude Code, Codex, OpenCode, pi, and generic (X-Session-ID) session headers
@@ -869,6 +874,29 @@ type RoutingConfig struct {
 	// Matching ignores case and thinking suffixes (e.g. "claude-fable-5-2(high)" matches
 	// "claude-fable-5-2"). Empty by default. Ignored when SessionAffinity is false.
 	SessionAffinityRebindOnModels []string `yaml:"session-affinity-rebind-on-models,omitempty" json:"session-affinity-rebind-on-models,omitempty"`
+}
+
+// RoutingPacing configures paced weekly usage (fork).
+type RoutingPacing struct {
+	// Curve is the weekly plan as [[day, fraction], ...]: by `day` days after a
+	// credential's weekly window started, `fraction` of its weekly cap may be used.
+	// Default [[0,0],[3,0.6],[7,1]] (60% by day 3, the rest evenly to the reset).
+	// Per-credential "pacing_curve" (auth file) or "pacing-curve" (api-keys) overrides it.
+	Curve [][]float64 `yaml:"curve,omitempty" json:"curve,omitempty"`
+
+	// Landing (1.0..1.10) favours credentials with quota left close to their reset
+	// by scaling the curve's last stretch for ranking. Default 1.0 (off).
+	Landing float64 `yaml:"landing,omitempty" json:"landing,omitempty"`
+
+	// Avoid5hAbove ranks credentials whose 5h window is at least this full last
+	// for new sessions (0.9 or 90). Default 0.9; negative disables.
+	Avoid5hAbove *float64 `yaml:"avoid-5h-above,omitempty" json:"avoid-5h-above,omitempty"`
+
+	// PollOAuthUsage reads each local Claude OAuth account's usage
+	// (api.anthropic.com/api/oauth/usage, as the dashboard does) at this interval
+	// so routing knows weekly usage even for idle accounts. "0" disables.
+	// Default "5m" when the strategy is "paced", otherwise disabled.
+	PollOAuthUsage string `yaml:"poll-oauth-usage,omitempty" json:"poll-oauth-usage,omitempty"`
 }
 
 // OAuthModelAlias defines a model ID alias for a specific channel.
@@ -1121,6 +1149,9 @@ type ClaudeKey struct {
 	// (0.95 or 95). Same semantics as "weekly_cap" in an OAuth auth file.
 	WeeklyCap float64 `yaml:"weekly-cap,omitempty" json:"weekly-cap,omitempty"`
 
+	// PacingCurve overrides routing.pacing.curve for this credential (fork).
+	PacingCurve [][]float64 `yaml:"pacing-curve,omitempty" json:"pacing-curve,omitempty"`
+
 	// QuotaSource reads the upstream account's 5h/weekly usage through another
 	// CLIProxyAPI's management api-call (the same request its dashboard makes).
 	QuotaSource *UpstreamQuotaSource `yaml:"quota-source,omitempty" json:"quota-source,omitempty"`
@@ -1249,6 +1280,9 @@ type CodexKey struct {
 	// WeeklyCap optionally caps the weekly quota this credential may spend
 	// (0.95 or 95). Same semantics as "weekly_cap" in an OAuth auth file.
 	WeeklyCap float64 `yaml:"weekly-cap,omitempty" json:"weekly-cap,omitempty"`
+
+	// PacingCurve overrides routing.pacing.curve for this credential (fork).
+	PacingCurve [][]float64 `yaml:"pacing-curve,omitempty" json:"pacing-curve,omitempty"`
 
 	// QuotaSource reads the upstream account's 5h/weekly usage through another
 	// CLIProxyAPI's management api-call (the same request its dashboard makes).

@@ -404,7 +404,7 @@ func isAllowedV8GroupField(provider, field string) bool {
 	if sharedKeyFields[field] {
 		return true
 	}
-	if (provider == "claude" || provider == "codex") && (field == "weekly-cap" || field == "quota-source") {
+	if (provider == "claude" || provider == "codex") && (field == "weekly-cap" || field == "quota-source" || field == "pacing-curve") {
 		return true
 	}
 	if (provider == "gemini" || provider == "interactions") && field == "allow-vertex-signatures" {
