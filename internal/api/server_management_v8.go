@@ -60,6 +60,7 @@ func (s *Server) registerManagementV8Routes() {
 	v8.POST("/credentials/upstream-quotas/refresh", s.mgmt.RefreshUpstreamQuotas)
 	v8.GET("/credentials/pacing", s.mgmt.GetPacing)
 	v8.POST("/credentials/pacing/refresh", s.mgmt.RefreshPacing)
+	v8.PATCH("/credentials/pacing/config", s.mgmt.PatchPacingConfig)
 	v8.POST("/credentials", s.mgmt.UploadAuthFileV8)
 	v8.DELETE("/credentials", s.mgmt.DeleteAuthFileV8)
 	v8.GET("/credentials/models", s.mgmt.GetAuthFileModels)
