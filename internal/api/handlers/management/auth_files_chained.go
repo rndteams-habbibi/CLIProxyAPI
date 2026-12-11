@@ -32,10 +32,11 @@ var errChainedCredential = errors.New("chained proxy credentials live in config.
 
 // chainedPatchableFields lists the auth-file fields a chained credential accepts.
 var chainedPatchableFields = map[string]bool{
-	coreauth.WeeklyCapMetadataKey: true,
-	"priority":                    true,
-	coreauth.AttributeWeight:      true,
-	"disabled":                    true,
+	coreauth.WeeklyCapMetadataKey:   true,
+	coreauth.PacingCurveMetadataKey: true,
+	"priority":                      true,
+	coreauth.AttributeWeight:        true,
+	"disabled":                      true,
 }
 
 func (h *Handler) chainedAuthFileEntry(auth *coreauth.Auth, quota authFileQuotaContext) gin.H {
@@ -109,6 +110,7 @@ func (h *Handler) chainedAuthFileEntry(auth *coreauth.Auth, quota authFileQuotaC
 			entry["weekly_cap_until"] = capInfo.Until.UTC().Format(time.RFC3339)
 		}
 	}
+	h.pacingAuthFileFields(auth, entry)
 	if !auth.CreatedAt.IsZero() {
 		entry["created_at"] = auth.CreatedAt
 	}
@@ -148,7 +150,7 @@ func (h *Handler) patchChainedCredential(ctx context.Context, auth *coreauth.Aut
 	}
 	for key := range fields {
 		if !chainedPatchableFields[key] {
-			return http.StatusBadRequest, fmt.Errorf("chained proxy credentials accept only weekly_cap, priority, weight and disabled; edit %s in config.yaml api-keys", key)
+			return http.StatusBadRequest, fmt.Errorf("chained proxy credentials accept only weekly_cap, pacing_curve, priority, weight and disabled; edit %s in config.yaml api-keys", key)
 		}
 	}
 	if strings.TrimSpace(h.configFilePath) == "" {
@@ -310,6 +312,20 @@ func applyChainedConfigFields(t *chainedConfigTarget, fields map[string]any) err
 				continue
 			}
 			setMapNumber(owner, "weekly-cap", strconv.FormatFloat(capValue, 'f', -1, 64), "!!float")
+		case coreauth.PacingCurveMetadataKey:
+			owner := t.fieldOwner("pacing-curve")
+			if value == nil {
+				deleteMapKey(owner, "pacing-curve")
+				if owner != t.group {
+					deleteMapKey(t.group, "pacing-curve")
+				}
+				continue
+			}
+			curve, errCurve := coreauth.ParsePacingCurve(value)
+			if errCurve != nil {
+				return fmt.Errorf("pacing_curve must be [[day, fraction], ...] or null to remove it: %w", errCurve)
+			}
+			setMapNode(owner, "pacing-curve", pacingCurveYAMLNode(curve))
 		case "priority":
 			owner := t.fieldOwner("priority")
 			if value == nil {
@@ -395,6 +411,34 @@ func setMapNumber(mapping *yaml.Node, key, value, tag string) {
 		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
 		&yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value},
 	)
+}
+
+// setMapNode sets key to an arbitrary YAML node.
+func setMapNode(mapping *yaml.Node, key string, value *yaml.Node) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			mapping.Content[i+1] = value
+			return
+		}
+	}
+	mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, value)
+}
+
+// pacingCurveYAMLNode renders a curve as a flow list: [[0, 0], [3, 0.6], [7, 1]].
+func pacingCurveYAMLNode(curve coreauth.PacingCurve) *yaml.Node {
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle}
+	for _, pair := range curve.Pairs() {
+		row := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle}
+		for _, v := range pair {
+			tag := "!!float"
+			if v == float64(int64(v)) {
+				tag = "!!int"
+			}
+			row.Content = append(row.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: strconv.FormatFloat(v, 'f', -1, 64)})
+		}
+		seq.Content = append(seq.Content, row)
+	}
+	return seq
 }
 
 // decodeChainedPatchFields turns a PATCH /auth-files/fields body into plain

@@ -126,6 +126,7 @@ func (m *Manager) StartUpstreamQuotaPoller(parent context.Context) {
 			case <-timer.C:
 			}
 			m.pollDueUpstreamQuotas(ctx, false)
+			m.pollDueOAuthUsage(ctx, false)
 			timer.Reset(upstreamQuotaTick)
 		}
 	}()
