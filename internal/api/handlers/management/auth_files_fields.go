@@ -481,6 +481,18 @@ func applyAuthFileFieldsPatch(targetAuth *coreauth.Auth, req map[string]json.Raw
 			}
 		} else if rootAuthFileField(fieldPath) == coreauth.WeeklyCapMetadataKey {
 			return &authFileFieldPatchError{message: "weekly_cap does not support nested fields"}
+		} else if fieldPath == coreauth.PacingCurveMetadataKey {
+			if value == nil {
+				delete(targetAuth.Metadata, coreauth.PacingCurveMetadataKey)
+			} else {
+				curve, errCurve := coreauth.ParsePacingCurve(value)
+				if errCurve != nil {
+					return &authFileFieldPatchError{message: "pacing_curve must be [[day, fraction], ...] or null to remove it: " + errCurve.Error()}
+				}
+				targetAuth.Metadata[coreauth.PacingCurveMetadataKey] = curve.Pairs()
+			}
+		} else if rootAuthFileField(fieldPath) == coreauth.PacingCurveMetadataKey {
+			return &authFileFieldPatchError{message: "pacing_curve does not support nested fields"}
 		} else if fieldPath == coreauth.AttributeWeight {
 			if value == nil {
 				delete(targetAuth.Metadata, coreauth.AttributeWeight)
