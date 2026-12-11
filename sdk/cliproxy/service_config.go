@@ -96,6 +96,8 @@ func normalizedRoutingRuntimeState(cfg *config.Config) routingRuntimeState {
 		state.strategy = "fill-first"
 	case "soonest-reset", "soonestreset", "reset-first", "sr":
 		state.strategy = "soonest-reset"
+	case "paced", "pacing", "staged":
+		state.strategy = "paced"
 	}
 	state.sessionAffinity = cfg.Routing.SessionAffinity
 	if ttl := strings.TrimSpace(cfg.Routing.SessionAffinityTTL); ttl != "" {
@@ -138,6 +140,13 @@ func newRoutingSelectorWithExisting(state routingRuntimeState, existing coreauth
 		selector = &coreauth.FillFirstSelector{}
 	case "soonest-reset":
 		selector = &coreauth.SoonestResetSelector{}
+	case "paced":
+		// Reuse the live selector so a strategy-preserving rebuild keeps its config.
+		if existingPaced := coreauth.UnwrapPacedSelector(existing); existingPaced != nil {
+			selector = existingPaced
+		} else {
+			selector = coreauth.NewPacedSelector(coreauth.DefaultPacingConfig())
+		}
 	default:
 		selector = &coreauth.RoundRobinSelector{}
 	}
@@ -319,6 +328,12 @@ func (s *Service) applyManagerConfig(ctx context.Context, commit configCommit) b
 			s.appliedRoutingState = &routingState
 		}
 	}
+	// Pacing settings apply in place: rebuilding the selector would drop every
+	// session-affinity binding.
+	if paced := coreauth.UnwrapPacedSelector(s.coreManager.Selector()); paced != nil {
+		paced.SetConfig(pacingConfigFromRouting(commit.cfg.Routing.Pacing))
+	}
+	s.coreManager.SetOAuthUsagePollInterval(oauthUsagePollInterval(commit.cfg))
 	s.applyRetryConfig(commit.cfg)
 	store := s.resolveCooldownStateStore(commit.cfg)
 	if !s.coreManager.ApplyConfigWithCooldownStateStore(ctx, commit.cfg, store) {
