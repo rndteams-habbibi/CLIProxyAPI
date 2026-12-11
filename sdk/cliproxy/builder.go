@@ -316,11 +316,15 @@ func (b *Builder) Build() (*Service, error) {
 		routingState := normalizedRoutingRuntimeState(b.cfg)
 		coreManager = coreauth.NewManager(tokenStore, newRoutingSelector(routingState), nil)
 		appliedRoutingState = &routingState
+		if paced := coreauth.UnwrapPacedSelector(coreManager.Selector()); paced != nil {
+			paced.SetConfig(pacingConfigFromRouting(b.cfg.Routing.Pacing))
+		}
 	}
 	// Attach a default RoundTripper provider so providers can opt-in per-auth transports.
 	coreManager.SetRoundTripperProvider(newDefaultRoundTripperProvider())
 	coreManager.SetConfig(b.cfg)
 	coreManager.SetOAuthModelAlias(b.cfg.OAuthModelAlias)
+	coreManager.SetOAuthUsagePollInterval(oauthUsagePollInterval(b.cfg))
 	if pluginHost != nil {
 		coreManager.SetPluginScheduler(pluginHost)
 		coreManager.SetHomePluginExecutorResolver(pluginHost)

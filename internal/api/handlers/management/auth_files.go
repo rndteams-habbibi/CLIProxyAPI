@@ -809,6 +809,7 @@ func (h *Handler) buildAuthFileEntryLocked(auth *coreauth.Auth, quota authFileQu
 			entry["weekly_cap_until"] = capInfo.Until.UTC().Format(time.RFC3339)
 		}
 	}
+	h.pacingAuthFileFields(auth, entry)
 	if fields.Websockets != nil {
 		entry["websockets"] = *fields.Websockets
 	}

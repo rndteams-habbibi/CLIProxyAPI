@@ -328,7 +328,7 @@ func (h *Handler) PatchAuthFileFields(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": errFields.Error()})
 			return
 		}
-		if requestRetryPatch.Set {
+		if _, hasRetry := req["request_retry"]; hasRetry {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "edit request-retry for a chained proxy credential in config.yaml api-keys"})
 			return
 		}
