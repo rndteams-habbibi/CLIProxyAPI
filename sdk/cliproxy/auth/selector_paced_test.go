@@ -148,7 +148,7 @@ func TestPacedSelector_FurthestBehindWins(t *testing.T) {
 		pacedAuth("slatewind", now, 4.91, 0.57),
 	)
 	if got != "moonlit" {
-		t.Fatalf("got %s; want moonlit (most behind plan)", got)
+		t.Fatalf("got %s; want moonlit (highest required rate)", got)
 	}
 }
 
@@ -180,11 +180,12 @@ func TestPacedSelector_UnknownBetweenUnderAndAhead(t *testing.T) {
 	sel := NewPacedSelector(DefaultPacingConfig())
 	sel.now = func() time.Time { return now }
 	unknown := claudeAuthWithReset("unknown", time.Time{}, "")
-	if got := pick(t, sel, pacedAuth("ahead", now, 1, 0.5), unknown); got != "unknown" {
-		t.Fatalf("got %s; want unknown before an ahead-of-plan account", got)
+	if got := pick(t, sel, pacedAuth("at-target", now, 1, 1.0), unknown); got != "unknown" {
+		t.Fatalf("got %s; want unknown before an account at its target", got)
 	}
-	if got := pick(t, sel, pacedAuth("under", now, 3, 0.1), unknown); got != "under" {
-		t.Fatalf("got %s; want under-plan before unknown", got)
+	// Ahead of the curve but with quota left still has something to spend.
+	if got := pick(t, sel, pacedAuth("ahead", now, 1, 0.5), unknown); got != "ahead" {
+		t.Fatalf("got %s; want an account with quota to spend before unknown", got)
 	}
 }
 
@@ -215,20 +216,175 @@ func TestPacedSelector_TieGoesToSoonerReset(t *testing.T) {
 	}
 }
 
-func TestPacedSelector_LandingFavoursLeftoversNearReset(t *testing.T) {
+// The live 2026-12-13 snapshot that motivated the required-rate ranking: an
+// account 3h from its reset with 16% left must outrank accounts days from
+// theirs that are a few points further behind the curve.
+func TestPacedSelector_NearResetLeftoversWin(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1_800_000_000, 0)
-	plain := NewPacedSelector(DefaultPacingConfig())
-	plain.now = func() time.Time { return now }
-	landing := NewPacedSelector(PacingConfig{Landing: 1.1})
-	landing.now = func() time.Time { return now }
-	near := pacedAuth("near-reset", now, 6.9, 0.96) // 0.99 planned → 3 behind
-	mid := pacedAuth("mid-week", now, 4, 0.66)      // 0.70 planned → 4 behind
-	if got := pick(t, plain, near, mid); got != "mid-week" {
-		t.Fatalf("plain: got %s; want mid-week", got)
+	sel := NewPacedSelector(DefaultPacingConfig())
+	sel.now = func() time.Time { return now }
+	hours := func(id string, h, used float64) *Auth {
+		return claudeAuthWithReset(id, now.Add(time.Duration(h*float64(time.Hour))), strconv.FormatFloat(used, 'f', -1, 64))
 	}
-	if got := pick(t, landing, near, mid); got != "near-reset" {
-		t.Fatalf("landing: got %s; want near-reset", got)
+	moonlit := hours("moonlit", 22, 0.64)
+	moonlit.Metadata = map[string]any{WeeklyCapMetadataKey: 0.98}
+	auths := []*Auth{
+		hours("shumko", 96, 0.38),
+		hours("rndteams", 140, 0),
+		moonlit,
+		hours("slatewind", 3.1, 0.84),
+	}
+	ranked := RankPaced(auths, "", now, sel.Config())
+	if ranked[0].Auth.ID != "slatewind" {
+		for _, r := range ranked {
+			t.Logf("%s group=%d rate=%.4f%%/h left=%.1fh", r.Auth.ID, r.Group, r.Score*100, r.Info.HoursLeft)
+		}
+		t.Fatalf("first = %s; want slatewind (16%% left, 3h to reset)", ranked[0].Auth.ID)
+	}
+	// 16% over ~2.1h to the landing point (reset − 1h).
+	if got := ranked[0].Info.NeedRate * 100; got < 7 || got > 8.5 {
+		t.Fatalf("slatewind rate = %.2f%%/h; want ~7.6", got)
+	}
+}
+
+// Required rate follows the curve's shape: early in the week, an untouched
+// account needs more per hour than the same remaining quota late in the week
+// would on a flat curve, and an account that ran ahead needs less.
+func TestPacingStatus_NeedRate(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1_800_000_000, 0)
+	cfg := PacingConfig{LandBefore: 0}
+	// Day 0, untouched, default curve: the next 24h carry 20% of the week.
+	fresh := PacingStatus(pacedAuth("fresh", now, 0, 0), "", now, cfg)
+	if got := fresh.NeedRate * 24; !approx(got, 0.2) {
+		t.Fatalf("day 0 next-24h need = %v; want 0.2", got)
+	}
+	// Day 5 on plan (80% used): 20% left over 48h, linear stretch -> 10%/24h.
+	onPlan := PacingStatus(pacedAuth("on", now, 5, 0.8), "", now, cfg)
+	if got := onPlan.NeedRate * 24; !approx(got, 0.1) {
+		t.Fatalf("day 5 on plan next-24h need = %v; want 0.1", got)
+	}
+	// Day 5, behind (50% used): 50% left over 48h -> 25%/24h.
+	behind := PacingStatus(pacedAuth("behind", now, 5, 0.5), "", now, cfg)
+	if got := behind.NeedRate * 24; !approx(got, 0.25) {
+		t.Fatalf("day 5 behind next-24h need = %v; want 0.25", got)
+	}
+	// Day 5, at its cap: nothing more to spend.
+	done := PacingStatus(pacedAuth("done", now, 5, 1), "", now, cfg)
+	if done.Remaining > 0 || done.NeedRate > 0 {
+		t.Fatalf("at cap: %+v", done)
+	}
+	// Last 10h: everything left is due before the landing point.
+	last := PacingStatus(pacedAuth("last", now, 7-10.0/24, 0.9), "", now, cfg)
+	if !approx(last.NeedRate, 0.01) || !approx(last.HoursLeft, 10) {
+		t.Fatalf("last 10h: rate %v hours %v; want 0.01, 10", last.NeedRate, last.HoursLeft)
+	}
+	// Land-before shortens the time left by the margin.
+	margin := PacingStatus(pacedAuth("last", now, 7-10.0/24, 0.9), "", now, PacingConfig{LandBefore: 2 * time.Hour})
+	if !approx(margin.HoursLeft, 8) || !approx(margin.NeedRate, 0.1/8) {
+		t.Fatalf("land-before 2h: hours %v rate %v; want 8, 0.0125", margin.HoursLeft, margin.NeedRate)
+	}
+	// A weekly cap lowers the target.
+	capped := pacedAuth("capped", now, 5, 0.5)
+	capped.Metadata = map[string]any{WeeklyCapMetadataKey: 0.7}
+	if info := PacingStatus(capped, "", now, cfg); !approx(info.Target, 0.7) || !approx(info.NeedRate*24, 0.1) {
+		t.Fatalf("capped: target %v next-24h %v; want 0.7, 0.1", info.Target, info.NeedRate*24)
+	}
+}
+
+// Self-correction: as an account takes conversations its remaining quota and
+// required rate drop, so new conversations move to the next account.
+func TestPacedSelector_RateFallsAsAccountIsUsed(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1_800_000_000, 0)
+	sel := NewPacedSelector(DefaultPacingConfig())
+	sel.now = func() time.Time { return now }
+	if got := pick(t, sel, pacedAuth("a", now, 4, 0.40), pacedAuth("b", now, 4, 0.55)); got != "a" {
+		t.Fatalf("got %s; want a", got)
+	}
+	if got := pick(t, sel, pacedAuth("a", now, 4, 0.60), pacedAuth("b", now, 4, 0.55)); got != "b" {
+		t.Fatalf("got %s; want b once a has caught up", got)
+	}
+}
+
+// Rescue: a running conversation moves to an account near its reset with
+// quota left, but only when that account needs it clearly faster.
+func TestPacedSelector_RescueTarget(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1_800_000_000, 0)
+	sel := NewPacedSelector(DefaultPacingConfig())
+	sel.now = func() time.Time { return now }
+	inHours := func(id string, h, used float64) *Auth {
+		return claudeAuthWithReset(id, now.Add(time.Duration(h*float64(time.Hour))), strconv.FormatFloat(used, 'f', -1, 64))
+	}
+	bound := inHours("bound", 96, 0.38)
+	near := inHours("near", 3, 0.84)
+	if got := sel.PacedRescueTarget(bound, "", []*Auth{bound, near}); got == nil || got.ID != "near" {
+		t.Fatalf("rescue = %v; want near", got)
+	}
+	// Outside the rescue window: no move.
+	far := inHours("far", 8, 0.5)
+	if got := sel.PacedRescueTarget(bound, "", []*Auth{bound, far}); got != nil {
+		t.Fatalf("rescue = %s; want none (8h > 6h window)", got.ID)
+	}
+	// Bound account itself near its reset: keep it busy.
+	boundNear := inHours("bound-near", 4, 0.5)
+	if got := sel.PacedRescueTarget(boundNear, "", []*Auth{boundNear, near}); got != nil {
+		t.Fatalf("rescue = %s; want none (bound is landing too)", got.ID)
+	}
+	// Near-reset account with only a sliver left vs a bound account far behind.
+	sliver := inHours("sliver", 5, 0.985)
+	behind := inHours("behind", 30, 0.2)
+	if got := sel.PacedRescueTarget(behind, "", []*Auth{behind, sliver}); got != nil {
+		t.Fatalf("rescue = %s; want none (bound needs it faster)", got.ID)
+	}
+	// 5h window nearly full: no rescue onto it.
+	hot := inHours("hot", 3, 0.6)
+	hot.Quota.Signals["Anthropic-Ratelimit-Unified-5h-Utilization"] = "0.95"
+	hot.Quota.Signals["Anthropic-Ratelimit-Unified-5h-Reset"] = strconv.FormatInt(now.Add(time.Hour).Unix(), 10)
+	if got := sel.PacedRescueTarget(bound, "", []*Auth{bound, hot}); got != nil {
+		t.Fatalf("rescue = %s; want none (5h nearly full)", got.ID)
+	}
+	// Disabled.
+	off := NewPacedSelector(PacingConfig{RescueWindow: 0})
+	off.now = sel.now
+	off.SetConfig(PacingConfig{})
+	cfg := off.Config()
+	cfg.RescueWindow = 0
+	off.cfg.Store(&cfg)
+	if got := off.PacedRescueTarget(bound, "", []*Auth{bound, near}); got != nil {
+		t.Fatalf("rescue = %s; want none (rescue window off)", got.ID)
+	}
+}
+
+// End to end through session affinity: the bound conversation moves to the
+// near-reset account and then stays there.
+func TestPacedSelector_SessionAffinityRescueMovesAndSticks(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	inner := NewPacedSelector(DefaultPacingConfig())
+	inner.now = func() time.Time { return now }
+	sel := NewSessionAffinitySelectorWithConfig(SessionAffinityConfig{Fallback: inner, RebindOn: SessionAffinityRebindOnQuota})
+	sess := cliproxyexecutor.Options{Headers: map[string][]string{"X-Claude-Code-Session-Id": {"r1"}}}
+	inHours := func(id string, h, used float64) *Auth {
+		return claudeAuthWithReset(id, now.Add(time.Duration(h*float64(time.Hour))), strconv.FormatFloat(used, 'f', -1, 64))
+	}
+	a := inHours("a", 96, 0.10)
+	b := inHours("b", 30, 0.80)
+	first, err := sel.Pick(context.Background(), "claude", "m", sess, []*Auth{a, b})
+	if err != nil || first == nil || first.ID != "a" {
+		t.Fatalf("first = %v, %v; want a", first, err)
+	}
+	// b is now 3h from its reset with 15% left.
+	b2 := inHours("b", 3, 0.85)
+	moved, err := sel.Pick(context.Background(), "claude", "m", sess, []*Auth{a, b2})
+	if err != nil || moved == nil || moved.ID != "b" {
+		t.Fatalf("rescue pick = %v, %v; want b", moved, err)
+	}
+	again, err := sel.Pick(context.Background(), "claude", "m", sess, []*Auth{a, b2})
+	if err != nil || again == nil || again.ID != "b" {
+		t.Fatalf("after rescue = %v, %v; want b (sticks)", again, err)
 	}
 }
 
