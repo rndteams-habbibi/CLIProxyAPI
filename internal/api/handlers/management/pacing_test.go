@@ -65,9 +65,9 @@ func TestGetPacing_RanksCredentials(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	setUsage(oauthA, 4, 0.20)    // 70% planned → +50 behind
-	setUsage(oauthB, 1, 0.50)    // 20% planned → 30 ahead
-	setUsage(auths["pa"], 5, .5) // cap .95 × 80% = 76% → +26 behind
+	setUsage(oauthA, 4, 0.20)    // 80% left over ~71h → ~1.13%/h
+	setUsage(oauthB, 1, 1.0)     // at its target: nothing to spend
+	setUsage(auths["pa"], 5, .5) // cap .95: 45% left over ~47h → ~0.96%/h
 
 	rec := serveManagement(h, http.MethodGet, "/v0/management/pacing", "", (*Handler).GetPacing)
 	if rec.Code != http.StatusOK {
@@ -91,12 +91,12 @@ func TestGetPacing_RanksCredentials(t *testing.T) {
 	for _, c := range claude.Credentials {
 		order = append(order, c["label"].(string)+":"+c["group"].(string))
 	}
-	want := []string{"far-behind@example.com:under-plan", "pa/a@example.com:under-plan", "ahead@example.com:ahead-of-plan", "pb/" + auths["pb"].ID + ":disabled"}
+	want := []string{"far-behind@example.com:to-spend", "pa/a@example.com:to-spend", "ahead@example.com:at-target", "pb/" + auths["pb"].ID + ":disabled"}
 	if strings.Join(order, ",") != strings.Join(want, ",") {
 		t.Fatalf("order = %v; want %v", order, want)
 	}
-	if claude.Credentials[0]["behind_pct"] != 50.0 {
-		t.Fatalf("behind_pct = %v", claude.Credentials[0]["behind_pct"])
+	if c := claude.Credentials[0]; c["behind_pct"] != 50.0 || c["remaining_pct"] != 80.0 || c["need_rate_pct_per_hour"].(float64) < 1.1 || c["need_rate_pct_per_hour"].(float64) > 1.15 {
+		t.Fatalf("first credential = %v", c)
 	}
 
 	files := listedFiles(t, h)

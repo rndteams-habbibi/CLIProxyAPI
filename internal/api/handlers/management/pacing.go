@@ -1,6 +1,7 @@
 package management
 
 import (
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -53,8 +54,11 @@ func (h *Handler) configuredPacingConfig() coreauth.PacingConfig {
 			cfg.Curve = curve
 		}
 	}
-	if p.Landing > 0 {
-		cfg.Landing = p.Landing
+	if d, set, err := coreauth.ParsePacingDuration(p.LandBefore); err == nil && set {
+		cfg.LandBefore = d
+	}
+	if d, set, err := coreauth.ParsePacingDuration(p.RescueWindow); err == nil && set {
+		cfg.RescueWindow = d
 	}
 	if p.Avoid5hAbove != nil {
 		cfg.Avoid5hAbove = *p.Avoid5hAbove
@@ -73,12 +77,14 @@ func (h *Handler) pacingPayload(providerFilter string) gin.H {
 		"active":         active,
 		"curve":          cfg.Curve.Pairs(),
 		"curve_text":     cfg.Curve.String(),
-		"landing":        cfg.Landing,
+		"land_before":    coreauth.FormatPacingDuration(cfg.LandBefore),
+		"rescue_window":  coreauth.FormatPacingDuration(cfg.RescueWindow),
 		"avoid_5h_above": cfg.Avoid5hAbove,
+		"ranking":        "need-rate",
 	}
 	if h != nil && h.cfg != nil {
 		p := h.cfg.Routing.Pacing
-		out["config"] = pacingConfigView(h.cfg.Routing.Strategy, p.Curve, p.Landing, p.Avoid5hAbove, p.PollOAuthUsage)
+		out["config"] = pacingConfigView(h.cfg.Routing.Strategy, p)
 	}
 	if h == nil || h.authManager == nil {
 		out["providers"] = gin.H{}
@@ -123,7 +129,7 @@ func (h *Handler) pacingPayload(providerFilter string) gin.H {
 			entry := pacingEntry(r.Auth, r.Info, now)
 			entry["rank"] = i + 1
 			entry["group"] = coreauth.PacedGroupName(r.Group)
-			entry["rank_behind"] = roundPct(r.Behind)
+			entry["score"] = round3(r.Score * 100)
 			capInfo := coreauth.WeeklyCapStatus(r.Auth, now)
 			entry["weekly_cap_blocked"] = capInfo.Blocked
 			if capInfo.Blocked {
@@ -170,6 +176,8 @@ func roundPct(v float64) float64 {
 	return float64(int64(v*1000+0.5*sign(v))) / 10
 }
 
+func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
+
 func sign(v float64) float64 {
 	if v < 0 {
 		return -1
@@ -202,6 +210,13 @@ func pacingEntry(auth *coreauth.Auth, info coreauth.PacingInfo, now time.Time) g
 		entry["allowance_pct"] = roundPct(info.Allowance)
 		entry["used_pct"] = roundPct(info.Used)
 		entry["behind_pct"] = roundPct(info.Behind)
+		entry["target_pct"] = roundPct(info.Target)
+		entry["remaining_pct"] = roundPct(info.Remaining)
+		entry["hours_left"] = round3(info.HoursLeft)
+		entry["hours_to_reset"] = round3(info.HoursToReset)
+		entry["need_rate_pct_per_hour"] = round3(info.NeedRate * 100)
+		entry["need_pct_next_24h"] = roundPct(info.NeedRate * math.Min(24, info.HoursLeft))
+		entry["in_rescue_window"] = info.InRescueWindow
 	}
 	return entry
 }
