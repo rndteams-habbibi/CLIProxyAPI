@@ -21,8 +21,15 @@ func pacingConfigFromRouting(p config.RoutingPacing) coreauth.PacingConfig {
 			cfg.Curve = curve
 		}
 	}
-	if p.Landing > 0 {
-		cfg.Landing = p.Landing
+	if d, set, err := coreauth.ParsePacingDuration(p.LandBefore); err != nil {
+		log.Warnf("routing.pacing.land-before %q is invalid; using %s", p.LandBefore, cfg.LandBefore)
+	} else if set {
+		cfg.LandBefore = d
+	}
+	if d, set, err := coreauth.ParsePacingDuration(p.RescueWindow); err != nil {
+		log.Warnf("routing.pacing.rescue-window %q is invalid; using %s", p.RescueWindow, cfg.RescueWindow)
+	} else if set {
+		cfg.RescueWindow = d
 	}
 	if p.Avoid5hAbove != nil {
 		cfg.Avoid5hAbove = *p.Avoid5hAbove

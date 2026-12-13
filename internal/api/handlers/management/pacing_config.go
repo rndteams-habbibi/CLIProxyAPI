@@ -9,6 +9,7 @@ import (
 
 	"github.com/MoeForge/moego/json"
 	"github.com/gin-gonic/gin"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
 
@@ -16,8 +17,8 @@ import (
 // (fork). Every field is optional; null removes the field so its default applies.
 //
 //	PATCH /v0/management/pacing/config
-//	{"strategy":"paced", "curve":[[3,60],[7,100]], "landing":1.05,
-//	 "avoid_5h_above":90, "poll_oauth_usage":"5m"}
+//	{"strategy":"paced", "curve":[[3,60],[7,100]], "land_before":"1h",
+//	 "rescue_window":"6h", "avoid_5h_above":90, "poll_oauth_usage":"5m"}
 //
 // The change hot-reloads: the live paced selector keeps its session bindings.
 func (h *Handler) PatchPacingConfig(c *gin.Context) {
@@ -70,23 +71,49 @@ func (h *Handler) PatchPacingConfig(c *gin.Context) {
 			}
 			routing.Pacing.Curve = curve.Pairs()
 		case "landing":
+			// Replaced by the required-rate ranking; accepted so old clients
+			// can still save, and cleared from config.yaml.
+			routing.Pacing.Landing = 0
+		case "land_before", "rescue_window":
+			target := &routing.Pacing.LandBefore
+			limit := 24 * time.Hour
+			if key == "rescue_window" {
+				target, limit = &routing.Pacing.RescueWindow, 72*time.Hour
+			}
 			if isNull {
-				routing.Pacing.Landing = 0
+				*target = ""
 				break
 			}
-			var f float64
-			if err := json.Unmarshal(raw, &f); err != nil {
-				errField = fmt.Errorf("landing must be a number")
+			var v any
+			if err := json.Unmarshal(raw, &v); err != nil {
+				errField = fmt.Errorf("%s must be a duration such as \"1h\" or a number of hours", key)
 				break
 			}
-			if f > 2 { // percent, e.g. 105
-				f /= 100
+			var text string
+			switch t := v.(type) {
+			case string:
+				text = strings.TrimSpace(t)
+			case float64:
+				text = coreauth.FormatPacingDuration(time.Duration(t * float64(time.Hour)))
+				if t < 0 {
+					text = "-1h"
+				}
+			default:
+				errField = fmt.Errorf("%s must be a duration such as \"1h\" or a number of hours", key)
 			}
-			if math.IsNaN(f) || f < 1 || f > 1.1 {
-				errField = fmt.Errorf("landing must be between 1.0 and 1.1 (100%%..110%%)")
+			if errField != nil {
 				break
 			}
-			routing.Pacing.Landing = f
+			d, set, err := coreauth.ParsePacingDuration(text)
+			if err != nil || d > limit {
+				errField = fmt.Errorf("%s must be between 0 and %s", key, limit)
+				break
+			}
+			if !set {
+				*target = ""
+				break
+			}
+			*target = coreauth.FormatPacingDuration(d)
 		case "avoid_5h_above":
 			if isNull {
 				routing.Pacing.Avoid5hAbove = nil
@@ -133,7 +160,7 @@ func (h *Handler) PatchPacingConfig(c *gin.Context) {
 				routing.Pacing.PollOAuthUsage = s
 			}
 		default:
-			errField = fmt.Errorf("unknown field %q (accepted: strategy, curve, landing, avoid_5h_above, poll_oauth_usage)", key)
+			errField = fmt.Errorf("unknown field %q (accepted: strategy, curve, land_before, rescue_window, avoid_5h_above, poll_oauth_usage)", key)
 		}
 		if errField != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": errField.Error()})
@@ -148,15 +175,15 @@ func (h *Handler) PatchPacingConfig(c *gin.Context) {
 		return
 	}
 	h.reloadConfigAfterManagementSaveAsync(c.Request.Context(), snapshot)
-	c.JSON(http.StatusOK, gin.H{"status": "ok", "routing": pacingConfigView(routing.Strategy, routing.Pacing.Curve, routing.Pacing.Landing, routing.Pacing.Avoid5hAbove, routing.Pacing.PollOAuthUsage)})
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "routing": pacingConfigView(routing.Strategy, routing.Pacing)})
 }
 
 // pacingConfigView is the stored (not effective) routing.pacing as JSON.
-func pacingConfigView(strategy string, curve [][]float64, landing float64, avoid *float64, poll string) gin.H {
+func pacingConfigView(strategy string, p config.RoutingPacing) gin.H {
 	normalized, _ := normalizeRoutingStrategy(strategy)
-	out := gin.H{"strategy": normalized, "curve": curve, "landing": landing, "poll_oauth_usage": poll}
-	if avoid != nil {
-		out["avoid_5h_above"] = *avoid
+	out := gin.H{"strategy": normalized, "curve": p.Curve, "land_before": p.LandBefore, "rescue_window": p.RescueWindow, "poll_oauth_usage": p.PollOAuthUsage}
+	if p.Avoid5hAbove != nil {
+		out["avoid_5h_above"] = *p.Avoid5hAbove
 	} else {
 		out["avoid_5h_above"] = nil
 	}

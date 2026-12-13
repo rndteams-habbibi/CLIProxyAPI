@@ -2102,6 +2102,18 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
 	if cacheHit {
 		for _, auth := range available {
 			if auth.ID == cachedAuthID {
+				// Paced routing (fork): near a credential's weekly reset, move the
+				// conversation onto it so its leftover quota is not lost.
+				if !isAG && !s.rebindNeverForModel(model) {
+					if target := s.pacedRescueTarget(auth, model, fallbackAuths); target != nil {
+						if opts.Metadata != nil {
+							opts.Metadata[cliproxyexecutor.CrossAccountFailoverMetadataKey] = true
+						}
+						bind(target.ID, true, true)
+						entry.Infof("session-affinity: paced rescue, moved to credential near its weekly reset | session=%s from=%s to=%s provider=%s model=%s", truncateSessionID(primaryID), auth.ID, target.ID, provider, model)
+						return s.pickWithAffinityReservation(ctx, provider, model, opts, available, target, &reservation)
+					}
+				}
 				if cachedCrossAccount && opts.Metadata != nil {
 					opts.Metadata[cliproxyexecutor.CrossAccountFailoverMetadataKey] = true
 				}
