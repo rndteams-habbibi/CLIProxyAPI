@@ -913,9 +913,19 @@ type RoutingPacing struct {
 	// Per-credential "pacing_curve" (auth file) or "pacing-curve" (api-keys) overrides it.
 	Curve [][]float64 `yaml:"curve,omitempty" json:"curve,omitempty"`
 
-	// Landing (1.0..1.10) favours credentials with quota left close to their reset
-	// by scaling the curve's last stretch for ranking. Default 1.0 (off).
+	// Landing is no longer used (replaced by the required-rate ranking); kept
+	// so existing config files still load.
 	Landing float64 `yaml:"landing,omitempty" json:"landing,omitempty"`
+
+	// LandBefore is how long before its weekly reset each credential should
+	// reach its cap ("1h" default, "0" = exactly at the reset, max "24h").
+	LandBefore string `yaml:"land-before,omitempty" json:"land-before,omitempty"`
+
+	// RescueWindow moves running conversations onto a credential within this
+	// long of its weekly reset that still has quota left, so it is not lost
+	// ("6h" default, "0" = off, max "72h"). Each move costs one prompt-cache
+	// rebuild on the receiving credential.
+	RescueWindow string `yaml:"rescue-window,omitempty" json:"rescue-window,omitempty"`
 
 	// Avoid5hAbove ranks credentials whose 5h window is at least this full last
 	// for new sessions (0.9 or 90). Default 0.9; negative disables.

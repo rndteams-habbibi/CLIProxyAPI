@@ -31,8 +31,8 @@ func TestPacedRoutingSelector(t *testing.T) {
 
 func TestPacingConfigFromRouting(t *testing.T) {
 	avoid := 95.0
-	got := pacingConfigFromRouting(config.RoutingPacing{Curve: [][]float64{{2, 0.5}}, Landing: 1.05, Avoid5hAbove: &avoid})
-	if got.Curve.At(2) != 0.5 || got.Curve.At(7) != 1 || got.Landing != 1.05 || got.Avoid5hAbove != 0.95 {
+	got := pacingConfigFromRouting(config.RoutingPacing{Curve: [][]float64{{2, 0.5}}, LandBefore: "30m", RescueWindow: "0", Avoid5hAbove: &avoid})
+	if got.Curve.At(2) != 0.5 || got.Curve.At(7) != 1 || got.LandBefore != 30*time.Minute || got.RescueWindow != 0 || got.Avoid5hAbove != 0.95 {
 		t.Fatalf("config = %+v", got)
 	}
 	bad := pacingConfigFromRouting(config.RoutingPacing{Curve: [][]float64{{3, 0.6}, {5, 0.1}}})
@@ -43,8 +43,14 @@ func TestPacingConfigFromRouting(t *testing.T) {
 	if got := pacingConfigFromRouting(config.RoutingPacing{Avoid5hAbove: &off}); got.Avoid5hAbove != 0 {
 		t.Fatalf("negative avoid-5h-above must disable: %v", got.Avoid5hAbove)
 	}
-	if def := pacingConfigFromRouting(config.RoutingPacing{}); def.Avoid5hAbove != 0.9 || def.Landing != 1 {
+	if def := pacingConfigFromRouting(config.RoutingPacing{Landing: 1.05}); def.Avoid5hAbove != 0.9 || def.LandBefore != time.Hour || def.RescueWindow != 6*time.Hour {
 		t.Fatalf("defaults = %+v", def)
+	}
+	if bad := pacingConfigFromRouting(config.RoutingPacing{LandBefore: "soon", RescueWindow: "-2h"}); bad.LandBefore != time.Hour || bad.RescueWindow != 6*time.Hour {
+		t.Fatalf("invalid durations must keep the defaults: %+v", bad)
+	}
+	if long := pacingConfigFromRouting(config.RoutingPacing{LandBefore: "48h", RescueWindow: "100h"}); long.LandBefore != 24*time.Hour || long.RescueWindow != 72*time.Hour {
+		t.Fatalf("durations must clamp: %+v", long)
 	}
 }
 
