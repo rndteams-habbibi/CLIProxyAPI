@@ -12,8 +12,8 @@ import (
 // GetUpstreamQuotas lists chained api-key credentials (another CLIProxyAPI as
 // base-url) together with their observed usage windows and weekly cap.
 //
-//	GET  /v0/management/upstream-quotas            last known state
-//	POST /v0/management/upstream-quotas/refresh    poll every quota-source now
+//	GET  /v8/management/credentials/upstream-quotas            last known state
+//	POST /v8/management/credentials/upstream-quotas/refresh    poll every quota-source now
 func (h *Handler) GetUpstreamQuotas(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"credentials": h.upstreamQuotaEntries()})
 }

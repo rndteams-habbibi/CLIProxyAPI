@@ -178,11 +178,6 @@ func (s *Server) registerManagementRoutes() {
 		mgmt.DELETE("/oauth-request-scoped-errors", s.mgmt.DeleteOAuthRequestScopedErrors)
 
 		mgmt.GET("/auth-files", s.mgmt.ListAuthFiles)
-		mgmt.GET("/upstream-quotas", s.mgmt.GetUpstreamQuotas)
-		mgmt.POST("/upstream-quotas/refresh", s.mgmt.RefreshUpstreamQuotas)
-		mgmt.GET("/pacing", s.mgmt.GetPacing)
-		mgmt.POST("/pacing/refresh", s.mgmt.RefreshPacing)
-		mgmt.PATCH("/pacing/config", s.mgmt.PatchPacingConfig)
 		mgmt.GET("/auth-files/models", s.mgmt.GetAuthFileModels)
 		mgmt.GET("/model-definitions/:channel", s.mgmt.GetStaticModelDefinitions)
 		mgmt.GET("/auth-files/download", s.mgmt.DownloadAuthFile)
