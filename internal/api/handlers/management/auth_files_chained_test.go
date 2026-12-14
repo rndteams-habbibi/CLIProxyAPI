@@ -262,9 +262,9 @@ func TestAPICall_ChainedForwardsUsageReadsOnly(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/v0/management/auth-files":
+		case "/v8/management/credentials":
 			_, _ = io.WriteString(w, `{"files":[{"auth_index":"up-1","provider":"claude","email":"a@example.com"}]}`)
-		case "/v0/management/api-call":
+		case "/v8/management/requests/api-call":
 			calls++
 			_ = json.NewDecoder(r.Body).Decode(&gotCall)
 			_, _ = io.WriteString(w, `{"status_code":200,"header":{"Content-Type":["application/json"]},"body":"{\"five_hour\":{\"utilization\":12}}"}`)

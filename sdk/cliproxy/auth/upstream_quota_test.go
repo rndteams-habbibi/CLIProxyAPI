@@ -118,9 +118,9 @@ func fakeUpstreamManagement(t *testing.T, key string, files string, usage func(c
 			return
 		}
 		switch r.URL.Path {
-		case "/v0/management/auth-files":
+		case "/v8/management/credentials":
 			_, _ = io.WriteString(w, files)
-		case "/v0/management/api-call":
+		case "/v8/management/requests/api-call":
 			calls.Add(1)
 			var call map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&call)

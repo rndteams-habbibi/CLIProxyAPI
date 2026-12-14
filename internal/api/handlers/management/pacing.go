@@ -13,9 +13,9 @@ import (
 // GetPacing reports paced routing: the active strategy and curve, and every
 // Claude/Codex credential ranked the way the next new session would be placed.
 //
-//	GET  /v0/management/pacing           current state
-//	POST /v0/management/pacing/refresh   read OAuth + chained usage now, then report
-//	PATCH /v0/management/pacing/config   edit routing.strategy / routing.pacing
+//	GET   /v8/management/credentials/pacing          current state
+//	POST  /v8/management/credentials/pacing/refresh  read OAuth + chained usage now, then report
+//	PATCH /v8/management/credentials/pacing/config   edit routing.strategy / routing.pacing
 func (h *Handler) GetPacing(c *gin.Context) {
 	c.JSON(http.StatusOK, h.pacingPayload(c.Query("provider")))
 }

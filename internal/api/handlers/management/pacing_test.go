@@ -69,7 +69,7 @@ func TestGetPacing_RanksCredentials(t *testing.T) {
 	setUsage(oauthB, 1, 1.0)     // at its target: nothing to spend
 	setUsage(auths["pa"], 5, .5) // cap .95: 45% left over ~47h → ~0.96%/h
 
-	rec := serveManagement(h, http.MethodGet, "/v0/management/pacing", "", (*Handler).GetPacing)
+	rec := serveManagement(h, http.MethodGet, "/v8/management/credentials/pacing", "", (*Handler).GetPacing)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("pacing: %d %s", rec.Code, rec.Body.String())
 	}

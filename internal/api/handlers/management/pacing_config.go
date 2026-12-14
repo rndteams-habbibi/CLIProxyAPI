@@ -16,7 +16,7 @@ import (
 // PatchPacingConfig edits routing.strategy and routing.pacing in config.yaml
 // (fork). Every field is optional; null removes the field so its default applies.
 //
-//	PATCH /v0/management/pacing/config
+//	PATCH /v8/management/credentials/pacing/config
 //	{"strategy":"paced", "curve":[[3,60],[7,100]], "land_before":"1h",
 //	 "rescue_window":"6h", "avoid_5h_above":90, "poll_oauth_usage":"5m"}
 //
