@@ -330,7 +330,7 @@ func (p *upstreamQuotaPoller) fetch(ctx context.Context, auth *Auth, provider st
 		StatusCode int    `json:"status_code"`
 		Body       string `json:"body"`
 	}
-	if err := p.managementJSON(ctx, http.MethodPost, base+"/v0/management/api-call", key, call, &resp); err != nil {
+	if err := p.managementJSON(ctx, http.MethodPost, base+"/v8/management/requests/api-call", key, call, &resp); err != nil {
 		return nil, account, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -349,7 +349,7 @@ func (p *upstreamQuotaPoller) resolveAccount(ctx context.Context, base, key, pro
 	var listing struct {
 		Files []map[string]any `json:"files"`
 	}
-	if err := p.managementJSON(ctx, http.MethodGet, base+"/v0/management/auth-files", key, nil, &listing); err != nil {
+	if err := p.managementJSON(ctx, http.MethodGet, base+"/v8/management/credentials", key, nil, &listing); err != nil {
 		return nil, err
 	}
 	var candidates []*upstreamAccount
@@ -697,7 +697,7 @@ func (m *Manager) ForwardUpstreamAPICall(ctx context.Context, auth *Auth, method
 	}
 	call := map[string]any{"auth_index": index, "method": http.MethodGet, "url": rawURL, "header": header}
 	var resp UpstreamAPICallResult
-	if err := p.managementJSON(ctx, http.MethodPost, base+"/v0/management/api-call", key, call, &resp); err != nil {
+	if err := p.managementJSON(ctx, http.MethodPost, base+"/v8/management/requests/api-call", key, call, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil

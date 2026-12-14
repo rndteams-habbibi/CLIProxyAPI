@@ -12,7 +12,7 @@ import (
 func TestPatchPacingConfig_PersistsAndValidates(t *testing.T) {
 	h, path, _ := chainedTestHandler(t, chainedTestYAML)
 	patch := func(body string) (int, string) {
-		rec := serveManagement(h, http.MethodPatch, "/v0/management/pacing/config", body, (*Handler).PatchPacingConfig)
+		rec := serveManagement(h, http.MethodPatch, "/v8/management/credentials/pacing/config", body, (*Handler).PatchPacingConfig)
 		return rec.Code, rec.Body.String()
 	}
 	if code, out := patch(`{"strategy":"paced","curve":[[2,50],[7,100]],"land_before":"30m","rescue_window":12,"avoid_5h_above":85,"poll_oauth_usage":"10m"}`); code != http.StatusOK {
@@ -32,7 +32,7 @@ func TestPatchPacingConfig_PersistsAndValidates(t *testing.T) {
 		t.Fatalf("reloaded routing = %+v (pacing %+v)\n%s", cfg.Routing, p, raw)
 	}
 	// The pacing view previews the stored curve.
-	rec := serveManagement(h, http.MethodGet, "/v0/management/pacing", "", (*Handler).GetPacing)
+	rec := serveManagement(h, http.MethodGet, "/v8/management/credentials/pacing", "", (*Handler).GetPacing)
 	if !strings.Contains(rec.Body.String(), `"curve_text":"0d:0% 2d:50% 7d:100%"`) || !strings.Contains(rec.Body.String(), `"config":{`) {
 		t.Fatalf("pacing view = %s", rec.Body.String())
 	}
