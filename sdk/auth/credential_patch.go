@@ -52,7 +52,8 @@ func ParseCredentialFieldPatch(fields map[string]json.RawMessage) (*CredentialFi
 				}
 			}
 			switch root {
-			case "weight", "request_retry", "excluded_models", "model_aliases", coreauth.AttributeAuthKind, coreauth.WeeklyCapMetadataKey, coreauth.PacingCurveMetadataKey:
+			case "weight", "request_retry", "excluded_models", "model_aliases", coreauth.AttributeAuthKind, coreauth.WeeklyCapMetadataKey, coreauth.PacingCurveMetadataKey,
+				coreauth.SubscriptionRenewsAtMetadataKey, coreauth.SubscriptionPeriodMetadataKey, coreauth.SubscriptionEndsAtMetadataKey:
 				return nil, fmt.Errorf("%s does not support nested fields", root)
 			}
 		}
@@ -74,6 +75,27 @@ func ParseCredentialFieldPatch(fields map[string]json.RawMessage) (*CredentialFi
 				value = nil
 			} else {
 				value = capValue
+			}
+		case coreauth.SubscriptionRenewsAtMetadataKey, coreauth.SubscriptionEndsAtMetadataKey:
+			// Fork: manual subscription dates (display only); null or "" removes.
+			date, remove, errDate := coreauth.NormalizeSubscriptionDate(value)
+			if errDate != nil {
+				return nil, fmt.Errorf("%s: %s", path, errDate.Error())
+			}
+			if remove {
+				value = nil
+			} else {
+				value = date
+			}
+		case coreauth.SubscriptionPeriodMetadataKey:
+			period, remove, errPeriod := coreauth.NormalizeSubscriptionPeriod(value)
+			if errPeriod != nil {
+				return nil, errPeriod
+			}
+			if remove {
+				value = nil
+			} else {
+				value = period
 			}
 		case coreauth.PacingCurveMetadataKey:
 			// Fork: per-credential paced-routing plan curve; null removes it.
@@ -181,7 +203,7 @@ func (p *CredentialFieldPatch) Apply(a *coreauth.Auth) {
 	// Nested objects and arrays must not alias a reusable patch.
 	fields := coreauth.CloneMetadata(p.fields)
 	for path, value := range fields {
-		if (path == "weight" || path == "request_retry" || path == coreauth.AttributeAuthKind || path == coreauth.WeeklyCapMetadataKey || path == coreauth.PacingCurveMetadataKey) && value == nil {
+		if (path == "weight" || path == "request_retry" || path == coreauth.AttributeAuthKind || path == coreauth.WeeklyCapMetadataKey || path == coreauth.PacingCurveMetadataKey || coreauth.IsSubscriptionMetadataKey(path)) && value == nil {
 			delete(a.Metadata, path)
 			continue
 		}

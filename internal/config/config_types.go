@@ -1196,6 +1196,12 @@ type ClaudeKey struct {
 	// PacingCurve overrides routing.pacing.curve for this credential (fork).
 	PacingCurve [][]float64 `yaml:"pacing-curve,omitempty" json:"pacing-curve,omitempty"`
 
+	// Subscription dates for display (fork): renewal date (rolls forward by
+	// the period), period (monthly, yearly, none) and end date. YYYY-MM-DD.
+	SubscriptionRenewsAt string `yaml:"subscription-renews-at,omitempty" json:"subscription-renews-at,omitempty"`
+	SubscriptionPeriod   string `yaml:"subscription-period,omitempty" json:"subscription-period,omitempty"`
+	SubscriptionEndsAt   string `yaml:"subscription-ends-at,omitempty" json:"subscription-ends-at,omitempty"`
+
 	// QuotaSource reads the upstream account's 5h/weekly usage through another
 	// CLIProxyAPI's management api-call (the same request its dashboard makes).
 	QuotaSource *UpstreamQuotaSource `yaml:"quota-source,omitempty" json:"quota-source,omitempty"`
@@ -1330,6 +1336,12 @@ type CodexKey struct {
 
 	// PacingCurve overrides routing.pacing.curve for this credential (fork).
 	PacingCurve [][]float64 `yaml:"pacing-curve,omitempty" json:"pacing-curve,omitempty"`
+
+	// Subscription dates for display (fork): renewal date (rolls forward by
+	// the period), period (monthly, yearly, none) and end date. YYYY-MM-DD.
+	SubscriptionRenewsAt string `yaml:"subscription-renews-at,omitempty" json:"subscription-renews-at,omitempty"`
+	SubscriptionPeriod   string `yaml:"subscription-period,omitempty" json:"subscription-period,omitempty"`
+	SubscriptionEndsAt   string `yaml:"subscription-ends-at,omitempty" json:"subscription-ends-at,omitempty"`
 
 	// QuotaSource reads the upstream account's 5h/weekly usage through another
 	// CLIProxyAPI's management api-call (the same request its dashboard makes).

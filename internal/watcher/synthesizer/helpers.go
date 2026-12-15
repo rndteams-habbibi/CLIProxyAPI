@@ -73,6 +73,25 @@ func addRequestScopedErrorsToMetadata(rules []config.RequestScopedErrorRule, met
 	metadata["request_scoped_errors"] = rules
 }
 
+// addSubscriptionToAuth copies the display-only subscription dates of a config
+// api-keys entry onto the synthesized auth's metadata (fork).
+func addSubscriptionToAuth(renewsAt, period, endsAt string, metadata map[string]any) {
+	if metadata == nil {
+		return
+	}
+	for key, raw := range map[string]string{
+		coreauth.SubscriptionRenewsAtMetadataKey: renewsAt,
+		coreauth.SubscriptionEndsAtMetadataKey:   endsAt,
+	} {
+		if v, remove, err := coreauth.NormalizeSubscriptionDate(raw); err == nil && !remove {
+			metadata[key] = v
+		}
+	}
+	if v, remove, err := coreauth.NormalizeSubscriptionPeriod(period); err == nil && !remove {
+		metadata[coreauth.SubscriptionPeriodMetadataKey] = v
+	}
+}
+
 // addConfigHeadersToAttrs adds header configuration to auth attributes.
 // Headers are prefixed with "header:" in the attributes map.
 // addUpstreamQuotaToAuth carries the chained-credential quota settings

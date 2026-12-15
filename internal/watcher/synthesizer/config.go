@@ -241,6 +241,7 @@ func (s *ConfigSynthesizer) synthesizeClaudeKeys(ctx *SynthesisContext) []Config
 		}
 		addConfigHeadersToAttrs(ck.Headers, attrs)
 		addUpstreamQuotaToAuth(ck.WeeklyCap, ck.QuotaSource, base, attrs, metadata, ck.PacingCurve)
+		addSubscriptionToAuth(ck.SubscriptionRenewsAt, ck.SubscriptionPeriod, ck.SubscriptionEndsAt, metadata)
 		a := &coreauth.Auth{
 			ID:         id,
 			Provider:   "claude",
@@ -325,6 +326,7 @@ func (s *ConfigSynthesizer) synthesizeCodexStyleKeys(ctx *SynthesisContext, entr
 		addConfigHeadersToAttrs(entry.Headers, attrs)
 		if provider == "codex" {
 			addUpstreamQuotaToAuth(entry.WeeklyCap, entry.QuotaSource, baseURL, attrs, metadata, entry.PacingCurve)
+			addSubscriptionToAuth(entry.SubscriptionRenewsAt, entry.SubscriptionPeriod, entry.SubscriptionEndsAt, metadata)
 		}
 		a := &coreauth.Auth{
 			ID:                  id,

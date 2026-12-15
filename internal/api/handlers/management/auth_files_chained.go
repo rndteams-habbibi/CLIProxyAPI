@@ -32,11 +32,14 @@ var errChainedCredential = errors.New("chained proxy credentials live in config.
 
 // chainedPatchableFields lists the auth-file fields a chained credential accepts.
 var chainedPatchableFields = map[string]bool{
-	coreauth.WeeklyCapMetadataKey:   true,
-	coreauth.PacingCurveMetadataKey: true,
-	"priority":                      true,
-	coreauth.AttributeWeight:        true,
-	"disabled":                      true,
+	coreauth.WeeklyCapMetadataKey:            true,
+	coreauth.PacingCurveMetadataKey:          true,
+	"priority":                               true,
+	coreauth.AttributeWeight:                 true,
+	"disabled":                               true,
+	coreauth.SubscriptionRenewsAtMetadataKey: true,
+	coreauth.SubscriptionPeriodMetadataKey:   true,
+	coreauth.SubscriptionEndsAtMetadataKey:   true,
 }
 
 func (h *Handler) chainedAuthFileEntry(auth *coreauth.Auth, quota authFileQuotaContext) gin.H {
@@ -111,6 +114,7 @@ func (h *Handler) chainedAuthFileEntry(auth *coreauth.Auth, quota authFileQuotaC
 		}
 	}
 	h.pacingAuthFileFields(auth, entry)
+	h.subscriptionAuthFileFields(auth, entry)
 	if !auth.CreatedAt.IsZero() {
 		entry["created_at"] = auth.CreatedAt
 	}
@@ -150,7 +154,7 @@ func (h *Handler) patchChainedCredential(ctx context.Context, auth *coreauth.Aut
 	}
 	for key := range fields {
 		if !chainedPatchableFields[key] {
-			return http.StatusBadRequest, fmt.Errorf("chained proxy credentials accept only weekly_cap, pacing_curve, priority, weight and disabled; edit %s in config.yaml api-keys", key)
+			return http.StatusBadRequest, fmt.Errorf("chained proxy credentials accept only weekly_cap, pacing_curve, priority, weight, disabled and subscription_*; edit %s in config.yaml api-keys", key)
 		}
 	}
 	if strings.TrimSpace(h.configFilePath) == "" {
@@ -312,6 +316,31 @@ func applyChainedConfigFields(t *chainedConfigTarget, fields map[string]any) err
 				continue
 			}
 			setMapNumber(owner, "weekly-cap", strconv.FormatFloat(capValue, 'f', -1, 64), "!!float")
+		case coreauth.SubscriptionRenewsAtMetadataKey, coreauth.SubscriptionEndsAtMetadataKey, coreauth.SubscriptionPeriodMetadataKey:
+			yamlKey := strings.ReplaceAll(key, "_", "-")
+			var text string
+			var remove bool
+			var errValue error
+			if key == coreauth.SubscriptionPeriodMetadataKey {
+				text, remove, errValue = coreauth.NormalizeSubscriptionPeriod(value)
+			} else {
+				text, remove, errValue = coreauth.NormalizeSubscriptionDate(value)
+				if errValue != nil {
+					errValue = fmt.Errorf("%s: %w", key, errValue)
+				}
+			}
+			if errValue != nil {
+				return errValue
+			}
+			owner := t.fieldOwner(yamlKey)
+			if remove {
+				deleteMapKey(owner, yamlKey)
+				if owner != t.group {
+					deleteMapKey(t.group, yamlKey)
+				}
+				continue
+			}
+			setMapScalar(owner, yamlKey, text)
 		case coreauth.PacingCurveMetadataKey:
 			owner := t.fieldOwner("pacing-curve")
 			if value == nil {
