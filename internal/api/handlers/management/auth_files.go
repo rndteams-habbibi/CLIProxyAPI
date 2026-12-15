@@ -810,6 +810,7 @@ func (h *Handler) buildAuthFileEntryLocked(auth *coreauth.Auth, quota authFileQu
 		}
 	}
 	h.pacingAuthFileFields(auth, entry)
+	h.subscriptionAuthFileFields(auth, entry)
 	if fields.Websockets != nil {
 		entry["websockets"] = *fields.Websockets
 	}
