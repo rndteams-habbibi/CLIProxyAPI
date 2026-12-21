@@ -36,9 +36,18 @@ func TestHostAuthListIncludesChainedProxyCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.Files) != 2 {
-		t.Fatalf("files = %+v, want the two chained credentials only", resp.Files)
+	// Upstream v8.1.35 also lists config-backed API keys (source "config") to
+	// plugins; only the two non-first-party base URLs may be reported as chained.
+	chained := resp.Files[:0:0]
+	for _, f := range resp.Files {
+		if f.AccountType == "chained" {
+			chained = append(chained, f)
+		}
 	}
+	if len(chained) != 2 {
+		t.Fatalf("files = %+v, want exactly two chained credentials", resp.Files)
+	}
+	resp.Files = chained
 	byID := map[string]int{}
 	for i, f := range resp.Files {
 		byID[f.ID] = i
