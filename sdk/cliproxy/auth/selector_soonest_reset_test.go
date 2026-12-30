@@ -16,7 +16,9 @@ func claudeAuthWithReset(id string, reset time.Time, util string) *Auth {
 			"Anthropic-Ratelimit-Unified-7d-Reset":       strconv.FormatInt(reset.Unix(), 10),
 			"Anthropic-Ratelimit-Unified-7d-Utilization": util,
 		}
-		a.Quota.ObservedAt = reset.Add(-time.Hour)
+		// Observed at the start of the weekly window, so never in the future: since
+		// v8.1.36 Manager.Update keeps the newest snapshot and would drop a later one.
+		a.Quota.ObservedAt = reset.Add(-7 * 24 * time.Hour)
 	}
 	return a
 }
